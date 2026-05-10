@@ -167,6 +167,16 @@ void Settings::Init() {
   // This settings will be written to flash memory the first time the module
   // is powered on, or if corrupted data is found in the flash sector,
   // following a major firmware upgrade.
+
+  persistent_data_.calibration_data.dac_offset[0] = 32602.4308f;
+  persistent_data_.calibration_data.dac_scale[0] = -6253.4810f;
+  persistent_data_.calibration_data.dac_offset[1] = 32533.5356f;
+  persistent_data_.calibration_data.dac_scale[1] = -6247.1929f;
+  persistent_data_.calibration_data.dac_offset[2] = 32470.9103f;
+  persistent_data_.calibration_data.dac_scale[2] = -6225.2839f;
+  persistent_data_.calibration_data.dac_offset[3] = 32435.5582f;
+  persistent_data_.calibration_data.dac_scale[3] = -6168.6249f;
+
   CalibrationData& c = persistent_data_.calibration_data;
   fill(&c.adc_scale[0], &c.adc_scale[ADC_CHANNEL_LAST], -2.0f);
   fill(&c.adc_offset[0], &c.adc_offset[ADC_CHANNEL_LAST], +1.0f);
