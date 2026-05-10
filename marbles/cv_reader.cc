@@ -40,22 +40,30 @@ using namespace stmlib;
 /* static */
 const CvReaderChannel::Settings CvReader::channel_settings_[] = {
   // cv_lp | pot_scale | pot_offset | pot_lp | min | max | hysteresis
+  //   | dropout_center | dropout_band | dropout_min_drop
   // ADC_CHANNEL_DEJA_VU_AMOUNT,
-  { 0.05f, 1.0f, 0.0f, 0.01f, 0.0f, 1.0f, 0.00f },
+  { 0.05f, 1.0f, 0.0f, 0.01f, 0.0f, 1.0f, 0.00f,  0.0f, 0.0f, 0.0f },
   // ADC_CHANNEL_X_SPREAD_2 / ADC_CHANNEL_DEJA_VU_LENGTH,
-  { 0.05f, 1.0f, 0.0f, 0.01f, 0.0f, 1.0f, 0.00f },
+  { 0.05f, 1.0f, 0.0f, 0.01f, 0.0f, 1.0f, 0.00f,  0.0f, 0.0f, 0.0f },
   // ADC_CHANNEL_T_RATE,
-  { 0.2f, 120.0f, -60.0f, 0.01f, -120.0f, 120.0f, 0.001f },
+  // Hardware workaround: this pot has a damaged track near the CW end of
+  // travel; when the wiper loses contact the raw ADC reads ~0.51 (mid-rail
+  // float) instead of ~0.88+ (real top). The detector latches the pot to
+  // full scale when the raw reading drops into [0.455, 0.575] from a recent
+  // peak that was at least 0.20 higher than the current value. Release is
+  // delayed by ~10 ms so a flickering wiper still produces a stable output.
+  { 0.2f, 120.0f, -60.0f, 0.01f, -120.0f, 120.0f, 0.001f,
+        0.515f, 0.060f, 0.200f },
   // ADC_CHANNEL_T_BIAS,
-  { 0.05f, 1.05f, -0.025f, 0.01f, 0.0f, 1.0f, 0.00f },
+  { 0.05f, 1.05f, -0.025f, 0.01f, 0.0f, 1.0f, 0.00f,  0.0f, 0.0f, 0.0f },
   // ADC_CHANNEL_T_JITTER,
-  { 0.05f, 1.0f, 0.0f, 0.01f, 0.0f, 1.0f, 0.00f },
+  { 0.05f, 1.0f, 0.0f, 0.01f, 0.0f, 1.0f, 0.00f,  0.0f, 0.0f, 0.0f },
   // ADC_CHANNEL_X_SPREAD,
-  { 0.1f, 1.0f, 0.0f, 0.01f, 0.0f, 1.0f, 0.01f },
+  { 0.1f, 1.0f, 0.0f, 0.01f, 0.0f, 1.0f, 0.01f,  0.0f, 0.0f, 0.0f },
   // ADC_CHANNEL_X_BIAS,
-  { 0.1f, 1.0f, 0.0f, 0.01f, 0.0f, 1.0f, 0.02f },
+  { 0.1f, 1.0f, 0.0f, 0.01f, 0.0f, 1.0f, 0.02f,  0.0f, 0.0f, 0.0f },
   // ADC_CHANNEL_X_STEPS,
-  { 0.05f, 1.0f, 0.0f, 0.01f, 0.0f, 1.0f, 0.02f },
+  { 0.05f, 1.0f, 0.0f, 0.01f, 0.0f, 1.0f, 0.02f,  0.0f, 0.0f, 0.0f },
 };
 
 void CvReader::Init(CalibrationData* calibration_data) {

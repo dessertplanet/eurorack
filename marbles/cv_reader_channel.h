@@ -83,6 +83,18 @@ class CvReaderChannel {
     float min;
     float max;
     float hysteresis;
+    // Top-of-travel dropout compensation. Used to mask a hardware fault
+    // where the pot wiper loses contact with the resistive track near the
+    // CW end and floats to a fixed mid-rail voltage. When the raw pot input
+    // enters [dropout_center +/- dropout_band] AFTER a recent peak greater
+    // than (dropout_center + dropout_band + dropout_min_drop), the pot
+    // reading is clamped to 1.0. The latch is held for an additional
+    // ~10 ms after the value leaves the band, so intermittent wiper
+    // contact (rapid flicker) still produces a stable max-rate output.
+    // Set dropout_band to 0 to disable.
+    float dropout_center;
+    float dropout_band;
+    float dropout_min_drop;
   };
   
   void Init(float* cv_scale, float* cv_offset, const Settings& settings) {
@@ -94,6 +106,9 @@ class CvReaderChannel {
     pot_lp_ = settings.pot_lp;
     min_ = settings.min;
     max_ = settings.max;
+    dropout_center_ = settings.dropout_center;
+    dropout_band_ = settings.dropout_band;
+    dropout_min_drop_ = settings.dropout_min_drop;
   
     raw_cv_value_ = 0.0f;
     cv_value_ = 0.0f;
@@ -101,6 +116,9 @@ class CvReaderChannel {
     stored_pot_value_ = 0.0f;
     attenuverter_value_ = 0.0f;
     previous_pot_value_ = 0.0f;
+    peak_pot_ = 0.0f;
+    unlatch_counter_ = 0;
+    in_dropout_ = false;
     
     gate_flags_ = stmlib::GATE_FLAG_LOW;
 
@@ -114,6 +132,56 @@ class CvReaderChannel {
   }
   
   inline float Process(float pot, float cv, float attenuverter) {
+    // Top-of-travel dropout compensation. Runs on the raw pot value before
+    // any low-pass filtering. Only active when dropout_band_ > 0 (configured
+    // per-channel in CvReader::channel_settings_); a no-op otherwise.
+    //
+    // Strategy:
+    //   - Maintain a peak follower with instant attack and slow decay.
+    //     Decay time constant ~156 ms (alpha = 0.001 at 6.4 kHz Process()
+    //     rate) so a real user sweep at any natural speed has peak ~ pot,
+    //     but a sudden wiper disconnect leaves peak >> pot for long enough
+    //     to trigger the latch.
+    //   - Latch when pot is inside the dead band AND (peak - pot) exceeds
+    //     dropout_min_drop -- proves the value didn't get there by smooth
+    //     rotation through the band.
+    //   - Release after the value has been continuously outside the band
+    //     for kUnlatchHoldSamples Process() calls (~10 ms). This keeps the
+    //     output pinned to max if the wiper is flickering in/out of
+    //     contact rather than fully detached.
+    if (dropout_band_ > 0.0f) {
+      // One-pole peak follower (instant rise, slow fall).
+      if (pot > peak_pot_) {
+        peak_pot_ = pot;
+      } else {
+        peak_pot_ += (pot - peak_pot_) * 0.001f;
+      }
+
+      const bool in_band = fabsf(pot - dropout_center_) < dropout_band_;
+      const bool sudden_drop = (peak_pot_ - pot) > dropout_min_drop_;
+
+      if (in_dropout_) {
+        if (in_band) {
+          unlatch_counter_ = 0;
+        } else {
+          // Hold the latch through brief excursions out of the band so
+          // that a flickering wiper still produces a stable output.
+          static const int kUnlatchHoldSamples = 64;  // ~10 ms at 6.4 kHz
+          if (++unlatch_counter_ >= kUnlatchHoldSamples) {
+            in_dropout_ = false;
+            unlatch_counter_ = 0;
+          }
+        }
+      } else if (in_band && sudden_drop) {
+        in_dropout_ = true;
+        unlatch_counter_ = 0;
+      }
+
+      if (in_dropout_) {
+        pot = 1.0f;
+      }
+    }
+
     cv *= *cv_scale_;
     cv += *cv_offset_;
     
@@ -202,6 +270,10 @@ class CvReaderChannel {
   float attenuverter_lp_;
   float min_;
   float max_;
+  // Top-of-travel dropout compensation parameters; see Settings docs.
+  float dropout_center_;
+  float dropout_band_;
+  float dropout_min_drop_;
   
   // Convert each CV input to a gate, for firmware hacking purposes!
   stmlib::GateFlags gate_flags_;
@@ -213,6 +285,11 @@ class CvReaderChannel {
   float previous_pot_value_;
   float stored_pot_value_;  // The actual parameter value.
   float attenuverter_value_;
+
+  // Dropout detector state.
+  float peak_pot_;
+  int   unlatch_counter_;
+  bool  in_dropout_;
   
   HysteresisFilter hystereis_filter_;
 
